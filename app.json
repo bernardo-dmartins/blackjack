@@ -26,7 +26,13 @@
       "predictiveBackGestureEnabled": false
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/favicon.png",
+      "name": "Macros",
+      "shortName": "Macros",
+      "lang": "pt-BR",
+      "themeColor": "#0E1116",
+      "backgroundColor": "#0E1116",
+      "description": "Acompanhe macros, refeições, treinos e gasto calórico."
     },
     "plugins": [
       "expo-router",

@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
+import { AndroidImportance } from 'expo-notifications';
 import type { NotificationSettings } from './types';
 
 export const DEFAULT_NOTIFICATIONS: NotificationSettings = {
@@ -63,7 +64,7 @@ export async function rescheduleAll(settings: NotificationSettings): Promise<num
   if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync('lembretes', {
       name: 'Lembretes',
-      importance: Notifications.AndroidImportance.DEFAULT,
+      importance: AndroidImportance.DEFAULT,
     });
   }
   const channelId = Platform.OS === 'android' ? 'lembretes' : undefined;

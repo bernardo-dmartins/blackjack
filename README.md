@@ -32,9 +32,31 @@ celular (AsyncStorage); não há servidor nem login.
     por tipo de treino, hidratação, restrições e boas fontes de proteína.
 - **Notificações locais**: lembretes de refeições, água, treino (dias da semana), resumo do dia e
   aviso da análise semanal. Tocar na notificação abre a tela certa.
-- Exportar backup (JSON) e apagar todos os dados.
+- Backup: exportar e restaurar todo o histórico (arquivo JSON) e apagar todos os dados.
 
-## Como rodar no iPhone (sem Mac)
+## Usar no iPhone pela tela inicial (grátis)
+
+A versão web é publicada automaticamente no GitHub Pages pelo workflow
+`.github/workflows/deploy-web.yml` a cada push na branch `master`:
+
+**https://bernardo-dmartins.github.io/blackjack/**
+
+1. Abra o link no **Safari** do iPhone.
+2. Toque em **Compartilhar** → **Adicionar à Tela de Início**.
+3. Abra sempre pelo ícone **Macros** da tela inicial (ele guarda os dados separado do Safari).
+
+Funciona offline depois do primeiro acesso (a busca online precisa de internet). Os dados ficam
+salvos no iPhone; use **Perfil → Backup dos dados** de vez em quando para exportar um arquivo
+de segurança (dá para restaurar pela mesma tela, ou em "Já tenho um backup" na primeira abertura).
+
+Limitações da versão web: os lembretes (notificações) só funcionam no app instalado pelo
+TestFlight/App Store, e remover o ícone da tela inicial apaga os dados.
+
+**Configuração inicial (uma vez):** no GitHub, em *Settings → Pages → Build and deployment →
+Source*, escolha **GitHub Actions**. Para gerar a versão web localmente:
+`EXPO_BASE_URL=/blackjack npm run build:web` (saída em `dist/`).
+
+## Rodar em modo de desenvolvimento (Expo Go)
 
 1. Instale o **Expo Go** pela App Store no iPhone.
 2. No computador (Windows, Mac ou Linux), com [Node.js](https://nodejs.org) 20+ instalado:
@@ -75,10 +97,13 @@ src/
     add-workout.tsx    registrar treino
     profile-form.tsx   ficha técnica
     plan.tsx           plano e recomendações
+    backup.tsx         exportar / restaurar dados
     notifications.tsx  configurações de lembretes
   components/          UI, gráficos, formulário da ficha
   lib/                 cálculos nutricionais, API, base local, análise semanal, recomendações, notificações
   store/AppStore.tsx   estado global + persistência
+public/icons/          ícones da versão web
+scripts/build-pwa.mjs  transforma o export web em app instalável (manifest, service worker)
 ```
 
 ## Scripts
@@ -87,6 +112,8 @@ src/
 npm start            # inicia o servidor do Expo
 npm run typecheck    # checagem de tipos
 npm run web          # abre no navegador (útil para testar a interface)
+npm run build:web    # gera a versão web instalável (PWA) em dist/
+npm run lint         # ESLint
 ```
 
 ## Aviso

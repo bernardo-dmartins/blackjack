@@ -45,6 +45,7 @@ interface Store {
   removeCustomFood: (id: string) => void;
   toggleFavorite: (food: Food) => void;
   saveNotifications: (s: NotificationSettings) => Promise<number>;
+  exportJson: () => string;
   importData: (json: string) => void;
   resetAll: () => Promise<void>;
   recentFoods: (limit?: number) => Food[];
@@ -232,12 +233,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [update],
   );
 
+  const exportJson = useCallback<Store['exportJson']>(
+    () => JSON.stringify({ app: 'macros', version: 1, exportedAt: new Date().toISOString(), data }),
+    [data],
+  );
+
   const importData = useCallback<Store['importData']>((json) => {
-    const parsed = JSON.parse(json) as Partial<AppData>;
-    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.entries)) {
-      throw new Error('Arquivo inválido');
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(json.trim());
+    } catch {
+      throw new Error('O conteúdo não é um backup válido (JSON).');
     }
-    setData({ ...EMPTY, ...parsed, notifications: { ...DEFAULT_NOTIFICATIONS, ...(parsed.notifications ?? {}) } });
+    // aceita o formato atual ({ app, version, data }) e o formato antigo (dados direto)
+    const raw = (parsed && typeof parsed === 'object' && 'data' in parsed ? (parsed as { data: unknown }).data : parsed) as
+      | Partial<AppData>
+      | null;
+    if (!raw || typeof raw !== 'object' || !Array.isArray(raw.entries)) {
+      throw new Error('Esse arquivo não parece ser um backup do Macros.');
+    }
+    setData({
+      ...EMPTY,
+      ...raw,
+      entries: raw.entries,
+      workouts: Array.isArray(raw.workouts) ? raw.workouts : [],
+      weights: Array.isArray(raw.weights) ? raw.weights : [],
+      customFoods: Array.isArray(raw.customFoods) ? raw.customFoods : [],
+      favorites: Array.isArray(raw.favorites) ? raw.favorites : [],
+      water: raw.water && typeof raw.water === 'object' ? raw.water : {},
+      notifications: { ...DEFAULT_NOTIFICATIONS, ...(raw.notifications ?? {}) },
+    });
   }, []);
 
   const resetAll = useCallback(async () => {
@@ -288,6 +313,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     removeCustomFood,
     toggleFavorite,
     saveNotifications,
+    exportJson,
     importData,
     resetAll,
     recentFoods,

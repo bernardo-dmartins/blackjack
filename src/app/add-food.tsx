@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useLocalSearchParams } from 'expo-router';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Platform, Pressable, Text, TextInput, View } from 'react-native';
 import { FoodRow } from '@/components/FoodRow';
 import { Chip, Empty, Row } from '@/components/ui';
@@ -26,21 +26,24 @@ export default function AddFoodScreen() {
   const [apiResults, setApiResults] = useState<Food[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
 
   const local = useMemo(() => searchLocalFoods(query, data.customFoods).slice(0, 25), [query, data.customFoods]);
 
-  useEffect(() => {
+  const onQueryChange = (v: string) => {
+    setQuery(v);
     setError(null);
-    abortRef.current?.abort();
-    if (query.trim().length < 3) {
+    if (v.trim().length < 3) {
       setApiResults([]);
       setLoading(false);
-      return;
+    } else {
+      setLoading(true);
     }
+  };
+
+  // busca online com atraso (debounce); estados só mudam nos callbacks assíncronos
+  useEffect(() => {
+    if (query.trim().length < 3) return;
     const controller = new AbortController();
-    abortRef.current = controller;
-    setLoading(true);
     const t = setTimeout(async () => {
       try {
         const res = await searchFoods(query, controller.signal);
@@ -114,7 +117,7 @@ export default function AddFoodScreen() {
           <TextInput
             autoFocus={Platform.OS !== 'web'}
             value={query}
-            onChangeText={setQuery}
+            onChangeText={onQueryChange}
             placeholder="Buscar alimento (ex.: frango, whey, iogurte)"
             placeholderTextColor={colors.faint}
             style={{ flex: 1, color: colors.text, fontSize: 16, paddingVertical: 12, paddingHorizontal: 8 }}
@@ -123,7 +126,7 @@ export default function AddFoodScreen() {
             keyboardAppearance="dark"
           />
           {query ? (
-            <Pressable onPress={() => setQuery('')} hitSlop={8}>
+            <Pressable onPress={() => onQueryChange('')} hitSlop={8}>
               <Ionicons name="close-circle" size={18} color={colors.muted} />
             </Pressable>
           ) : null}

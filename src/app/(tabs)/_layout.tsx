@@ -5,11 +5,9 @@ import { colors } from '@/theme';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
-const icon =
-  (name: IconName, active: IconName) =>
-  ({ color, focused, size }: { color: ColorValue; focused: boolean; size: number }) => (
-    <Ionicons name={focused ? active : name} color={color as string} size={size} />
-  );
+function TabIcon({ name, active, color, focused, size }: { name: IconName; active: IconName; color: ColorValue; focused: boolean; size: number }) {
+  return <Ionicons name={focused ? active : name} color={color as string} size={size} />;
+}
 
 export default function TabsLayout() {
   return (
@@ -22,10 +20,10 @@ export default function TabsLayout() {
         sceneStyle: { backgroundColor: colors.bg },
       }}
     >
-      <Tabs.Screen name="index" options={{ title: 'Hoje', tabBarIcon: icon('today-outline', 'today') }} />
-      <Tabs.Screen name="weekly" options={{ title: 'Semana', tabBarIcon: icon('stats-chart-outline', 'stats-chart') }} />
-      <Tabs.Screen name="workouts" options={{ title: 'Treinos', tabBarIcon: icon('barbell-outline', 'barbell') }} />
-      <Tabs.Screen name="profile" options={{ title: 'Perfil', tabBarIcon: icon('person-outline', 'person') }} />
+      <Tabs.Screen name="index" options={{ title: 'Hoje', tabBarIcon: (p) => <TabIcon name="today-outline" active="today" {...p} /> }} />
+      <Tabs.Screen name="weekly" options={{ title: 'Semana', tabBarIcon: (p) => <TabIcon name="stats-chart-outline" active="stats-chart" {...p} /> }} />
+      <Tabs.Screen name="workouts" options={{ title: 'Treinos', tabBarIcon: (p) => <TabIcon name="barbell-outline" active="barbell" {...p} /> }} />
+      <Tabs.Screen name="profile" options={{ title: 'Perfil', tabBarIcon: (p) => <TabIcon name="person-outline" active="person" {...p} /> }} />
     </Tabs>
   );
 }

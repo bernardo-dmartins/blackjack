@@ -1,9 +1,9 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import React from 'react';
-import { Share, Text, View } from 'react-native';
+import { Platform, Text, View } from 'react-native';
 import { Card, Divider, IconName, Row, Screen, SectionTitle, Stat } from '@/components/ui';
-import { confirmAction, notify } from '@/lib/confirm';
+import { confirmAction } from '@/lib/confirm';
 import {
   ACTIVITY_LABELS,
   GOAL_LABELS,
@@ -22,14 +22,6 @@ export default function ProfileScreen() {
   if (!p || !targets) return <Screen>{null}</Screen>;
 
   const imc = bmi(p);
-
-  const exportData = async () => {
-    try {
-      await Share.share({ title: 'Backup Macros', message: JSON.stringify(data) });
-    } catch {
-      notify('Não foi possível exportar');
-    }
-  };
 
   return (
     <Screen>
@@ -90,9 +82,9 @@ export default function ProfileScreen() {
 
       <View style={{ gap: space.sm }}>
         <MenuItem icon="sparkles" color={colors.accent} title="Meu plano e recomendações" subtitle="Baseado na sua ficha, objetivo e treino" onPress={() => router.push('/plan')} />
-        <MenuItem icon="notifications" color={colors.warn} title="Notificações" subtitle={data.notifications.enabled ? 'Ativadas' : 'Desativadas'} onPress={() => router.push('/notifications')} />
+        <MenuItem icon="notifications" color={colors.warn} title="Notificações" subtitle={Platform.OS === 'web' ? 'Disponível só no app instalado' : data.notifications.enabled ? 'Ativadas' : 'Desativadas'} onPress={() => router.push('/notifications')} />
         <MenuItem icon="create" color={colors.fiber} title="Meus alimentos" subtitle={`${data.customFoods.length} salvos · criar novo`} onPress={() => router.push('/custom-food')} />
-        <MenuItem icon="share-outline" color={colors.info} title="Exportar dados (backup)" subtitle="Compartilha um JSON com todo o histórico" onPress={exportData} />
+        <MenuItem icon="cloud-download-outline" color={colors.info} title="Backup dos dados" subtitle="Exportar ou restaurar todo o histórico" onPress={() => router.push('/backup')} />
         <MenuItem
           icon="trash"
           color={colors.danger}

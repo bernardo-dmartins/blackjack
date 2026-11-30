@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import type { Food } from './types';
 
 /**
@@ -18,10 +19,12 @@ const FIELDS = [
   'labels_tags',
 ].join(',');
 
-const HEADERS = {
-  Accept: 'application/json',
-  'User-Agent': 'MacrosTrackerApp/1.0 (app pessoal)',
-};
+// No navegador o User-Agent não pode ser alterado e um cabeçalho extra dispararia
+// uma requisição de pré-verificação CORS, então ele só é enviado no app nativo.
+const HEADERS: Record<string, string> =
+  Platform.OS === 'web'
+    ? { Accept: 'application/json' }
+    : { Accept: 'application/json', 'User-Agent': 'MacrosTrackerApp/1.0 (app pessoal)' };
 
 interface OFFProduct {
   code?: string;

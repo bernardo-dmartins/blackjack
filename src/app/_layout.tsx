@@ -28,8 +28,9 @@ function RootNavigator() {
 
   useEffect(() => {
     if (!ready) return;
-    const inOnboarding = segments[0] === 'onboarding';
-    if (!data.profile && !inOnboarding) router.replace('/onboarding');
+    // sem ficha, só é possível ficar no onboarding ou restaurar um backup
+    const allowed = segments[0] === 'onboarding' || segments[0] === 'backup';
+    if (!data.profile && !allowed) router.replace('/onboarding');
   }, [ready, data.profile, segments]);
 
   if (!ready) {
@@ -61,6 +62,7 @@ function RootNavigator() {
       <Stack.Screen name="add-workout" options={{ ...modal, title: 'Registrar treino' }} />
       <Stack.Screen name="profile-form" options={{ ...modal, title: 'Ficha técnica' }} />
       <Stack.Screen name="plan" options={{ ...modal, presentation: 'card', title: 'Meu plano' }} />
+      <Stack.Screen name="backup" options={{ ...modal, presentation: 'card', title: 'Backup' }} />
       <Stack.Screen name="notifications" options={{ ...modal, presentation: 'card', title: 'Notificações' }} />
     </Stack>
   );

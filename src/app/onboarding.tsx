@@ -3,7 +3,7 @@ import { router } from 'expo-router';
 import React from 'react';
 import { KeyboardAvoidingView, Platform, Text, View } from 'react-native';
 import { ProfileForm } from '@/components/ProfileForm';
-import { Screen } from '@/components/ui';
+import { Button, Screen } from '@/components/ui';
 import { parseTime } from '@/lib/dates';
 import { useStore } from '@/store/AppStore';
 import { colors, font } from '@/theme';
@@ -32,6 +32,14 @@ export default function Onboarding() {
             Preencha sua ficha técnica. Com ela o app calcula suas metas de calorias e macros e faz recomendações para seu
             objetivo e treino. Você pode editar tudo depois.
           </Text>
+          <Button
+            small
+            variant="secondary"
+            icon="cloud-download-outline"
+            title="Já tenho um backup — restaurar"
+            onPress={() => router.push('/backup')}
+            style={{ alignSelf: 'flex-start', marginTop: 4 }}
+          />
         </View>
         <ProfileForm
           initial={data.profile}

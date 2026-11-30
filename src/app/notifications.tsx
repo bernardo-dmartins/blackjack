@@ -35,8 +35,7 @@ export default function NotificationsScreen() {
     setSaving(true);
     try {
       const count = await saveNotifications(s);
-      if (Platform.OS === 'web') notify('Configurações salvas', 'Notificações só funcionam no app (iOS/Android).');
-      else if (s.enabled && count === 0) notify('Permissão necessária', 'Ative as notificações para o app nos Ajustes do iPhone.');
+      if (s.enabled && count === 0) notify('Permissão necessária', 'Ative as notificações para o app nos Ajustes do iPhone.');
       else notify('Pronto!', s.enabled ? `${count} lembretes agendados.` : 'Notificações desativadas.');
     } catch (e) {
       notify('Erro ao agendar', String(e));
@@ -44,6 +43,21 @@ export default function NotificationsScreen() {
       setSaving(false);
     }
   };
+
+  if (Platform.OS === 'web') {
+    return (
+      <Screen edges={[]}>
+        <Card>
+          <Text style={font.h3}>Lembretes indisponíveis na versão web</Text>
+          <Text style={font.small}>
+            O app instalado pela tela inicial do Safari não consegue agendar lembretes de refeição, água e treino. Eles
+            funcionam na versão instalada pelo TestFlight/App Store. Enquanto isso, você pode criar lembretes no app
+            Lembretes ou Relógio do iPhone nos horários das suas refeições.
+          </Text>
+        </Card>
+      </Screen>
+    );
+  }
 
   return (
     <Screen edges={[]}>
@@ -173,7 +187,7 @@ export default function NotificationsScreen() {
       )}
 
       <Button title="Salvar e agendar" icon="checkmark" loading={saving} onPress={save} />
-      {s.enabled && Platform.OS !== 'web' && (
+      {s.enabled && (
         <Button
           variant="secondary"
           icon="notifications-outline"
