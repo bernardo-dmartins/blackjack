@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { todayKey, uid } from '@/lib/dates';
-import { LOCAL_FOODS } from '@/lib/localFoods';
+import { LOCAL_FOODS, TACO_FOODS } from '@/lib/localFoods';
 import { DEFAULT_NOTIFICATIONS, rescheduleAll } from '@/lib/notifications';
 import { calculateTargets, macrosFor } from '@/lib/nutrition';
 import type {
@@ -291,6 +291,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     data.customFoods.forEach((f) => byId.set(f.id, f));
     data.entries.forEach((e) => byId.set(e.food.id, e.food));
     LOCAL_FOODS.forEach((f) => byId.set(f.id, f));
+    TACO_FOODS.forEach((f) => byId.set(f.id, f));
     return data.favorites.map((id) => byId.get(id)).filter((f): f is Food => !!f);
   }, [data.customFoods, data.entries, data.favorites]);
 

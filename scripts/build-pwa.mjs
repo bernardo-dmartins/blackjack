@@ -19,8 +19,8 @@ const manifest = {
   scope: `${base}/`,
   display: 'standalone',
   orientation: 'portrait',
-  background_color: '#0E1116',
-  theme_color: '#0E1116',
+  background_color: '#0B0B10',
+  theme_color: '#0B0B10',
   icons: [
     { src: `${base}/icons/icon-192.png`, sizes: '192x192', type: 'image/png' },
     { src: `${base}/icons/icon-512.png`, sizes: '512x512', type: 'image/png' },
@@ -36,8 +36,8 @@ const head = `
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Macros" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black" />
-    <meta name="theme-color" content="#0E1116" />
-    <style>html, body { background-color: #0E1116; } input, textarea { outline: none; }</style>
+    <meta name="theme-color" content="#0B0B10" />
+    <style>html, body { background-color: #0B0B10; } input, textarea { outline: none; }</style>
     <script>
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', function () {
@@ -98,8 +98,10 @@ self.addEventListener('fetch', (event) => {
           if (res.ok) {
             const copy = res.clone();
             caches.open(CACHE).then((c) => c.put(BASE + '/', copy));
+            return res;
           }
-          return res;
+          // servidor sem a página (ex.: endereço mudou): abre o app guardado, se houver
+          return caches.match(BASE + '/').then((hit) => hit || res);
         })
         .catch(() => caches.match(BASE + '/')),
     );

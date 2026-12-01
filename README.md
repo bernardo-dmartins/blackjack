@@ -11,8 +11,10 @@ celular (AsyncStorage); não há servidor nem login.
 - **Diário do dia**: anel de calorias restantes, barras de proteína / carboidrato / gordura / fibra,
   água, refeições (café, lanches, almoço, jantar, ceia) e navegação por dia (histórico completo).
 - **Busca de alimentos**
-  - Base local com ~85 alimentos brasileiros comuns (valores aproximados da Tabela TACO), funciona offline.
-  - API pública do **Open Food Facts** (sem chave) para produtos industrializados, priorizando os vendidos no Brasil.
+  - **Tabela TACO completa** (591 alimentos, NEPA/UNICAMP) com medidas caseiras da POF/IBGE
+    (fatia, concha, colher…), mais itens prontos do dia a dia. Funciona offline.
+  - **Open Food Facts** (sem chave) para produtos e marcas, priorizando os vendidos no Brasil
+    (busca nova "search-a-licious", com a busca antiga como reserva), com foto e marca do produto.
   - **Leitor de código de barras** pela câmera (ou digitando o EAN).
   - Alimentos personalizados (copie a tabela nutricional do rótulo), favoritos e recentes.
   - Porções rápidas (½, 1, 2 porções, 50 g, 100 g…), editar/duplicar/remover itens e copiar refeição do dia anterior.
@@ -120,4 +122,6 @@ npm run lint         # ESLint
 
 Os cálculos e recomendações são estimativas baseadas em fórmulas da literatura e não substituem o
 acompanhamento de um nutricionista ou médico. Os dados de produtos vêm do Open Food Facts
-(licença ODbL) e são colaborativos — confira com o rótulo.
+(licença ODbL) e são colaborativos — confira com o rótulo. Alimentos genéricos: TACO 4ª ed.
+(NEPA/UNICAMP, 2011); medidas caseiras: POF 2008-2009 (IBGE), via mapeamento do projeto taco-br-mcp
+(`src/data/taco.json`, gerado por `scripts/build-taco.mjs`).
