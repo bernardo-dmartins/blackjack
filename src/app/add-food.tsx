@@ -20,12 +20,8 @@ type ListItem =
   | { type: 'status'; key: string; node: React.ReactNode };
 
 function errorMessage(e: unknown): string {
-  if (e instanceof SearchError) {
-    if (e.reason === 'timeout') return 'O servidor de produtos demorou para responder.';
-    if (e.reason === 'offline') return 'Sem conexão com o servidor de produtos.';
-    return `Falha na busca de produtos (${e.message}).`;
-  }
-  return 'Não foi possível buscar produtos agora.';
+  if (e instanceof SearchError) return `Não foi possível buscar marcas agora (${e.message}).`;
+  return 'Não foi possível buscar marcas agora.';
 }
 
 export default function AddFoodScreen() {
