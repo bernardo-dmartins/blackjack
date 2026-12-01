@@ -1,26 +1,18 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import React, { useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
+import { num } from '@/lib/format';
 import type { Food, Macros } from '@/lib/types';
 import { colors, font, space } from '@/theme';
 import { PressableScale } from './ui';
 
-const fmt = (n: number) => (n >= 10 ? Math.round(n) : Math.round(n * 10) / 10);
-
+/** Macros por extenso: "12 g prot · 0 g carb · 8,6 g gord" */
 export function MacroInline({ m, compact }: { m: Macros; compact?: boolean }) {
   return (
     <Text style={font.tiny} numberOfLines={1}>
-      <Text style={{ color: colors.protein }}>P {fmt(m.protein)}</Text>
-      {'  '}
-      <Text style={{ color: colors.carbs }}>C {fmt(m.carbs)}</Text>
-      {'  '}
-      <Text style={{ color: colors.fat }}>G {fmt(m.fat)}</Text>
-      {!compact && m.fiber > 0 ? (
-        <>
-          {'  '}
-          <Text style={{ color: colors.fiber }}>F {fmt(m.fiber)}</Text>
-        </>
-      ) : null}
+      <Text style={{ color: colors.protein }}>{num(m.protein)} g prot</Text> · <Text style={{ color: colors.carbs }}>{num(m.carbs)} g carb</Text> ·{' '}
+      <Text style={{ color: colors.fat }}>{num(m.fat)} g gord</Text>
+      {!compact && m.fiber > 0 ? <Text style={{ color: colors.fiber }}> · {num(m.fiber)} g fibra</Text> : null}
     </Text>
   );
 }
