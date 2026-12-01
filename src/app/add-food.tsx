@@ -32,6 +32,7 @@ export default function AddFoodScreen() {
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<Tab>('recentes');
   const [apiResults, setApiResults] = useState<Food[]>([]);
+  const [apiBrazil, setApiBrazil] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -56,7 +57,10 @@ export default function AddFoodScreen() {
     const t = setTimeout(async () => {
       try {
         const res = await searchFoods(query, controller.signal);
-        if (!controller.signal.aborted) setApiResults(res);
+        if (!controller.signal.aborted) {
+          setApiResults(res.foods);
+          setApiBrazil(res.brazil);
+        }
       } catch (e) {
         if (!controller.signal.aborted) setError(errorMessage(e));
       } finally {
@@ -88,6 +92,13 @@ export default function AddFoodScreen() {
       else out.push({ type: 'status', key: 's-local-none', node: <Text style={[font.small, s.status]}>Nada na base de alimentos.</Text> });
 
       out.push({ type: 'header', title: 'Produtos e marcas', right: apiResults.length ? `${apiResults.length}` : undefined, key: 'h-api' });
+      if (apiResults.length && !apiBrazil && !loading) {
+        out.push({
+          type: 'status',
+          key: 's-world',
+          node: <Text style={[font.tiny, { paddingTop: 4 }]}>Nenhum produto brasileiro encontrado — mostrando de outros países.</Text>,
+        });
+      }
       const localIds = new Set(local.map((f) => f.id));
       apiResults.filter((f) => !localIds.has(f.id)).forEach((f) => out.push({ type: 'food', food: f, key: `a-${f.id}` }));
       if (loading) {
@@ -164,7 +175,7 @@ export default function AddFoodScreen() {
       });
     }
     return out;
-  }, [query, local, loading, error, apiResults, tab, recentFoods, favoriteFoods, data.customFoods, meal, date]);
+  }, [query, local, loading, error, apiResults, apiBrazil, tab, recentFoods, favoriteFoods, data.customFoods, meal, date]);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>

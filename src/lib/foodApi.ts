@@ -120,6 +120,7 @@ export class SearchError extends Error {
   constructor(
     message: string,
     public reason: 'timeout' | 'offline' | 'http' | 'parse' | 'all',
+    public status?: number,
   ) {
     super(message);
   }
@@ -148,8 +149,9 @@ async function fetchJson<T>(url: string, timeoutMs: number, signal?: AbortSignal
       try {
         const body = await res.text();
         try {
-          const j = JSON.parse(body) as { detail?: unknown; message?: unknown; error?: unknown };
-          const d = j.detail ?? j.message ?? j.error;
+          const j = JSON.parse(body) as { detail?: unknown; message?: unknown; error?: unknown; errors?: { description?: string; title?: string }[] };
+          const first = Array.isArray(j.errors) ? j.errors[0] : undefined;
+          const d = first?.description ?? first?.title ?? j.detail ?? j.message ?? j.error;
           detail = typeof d === 'string' ? d : JSON.stringify(d ?? j);
         } catch {
           detail = body.replace(/<[^>]+>/g, ' ');
@@ -158,7 +160,7 @@ async function fetchJson<T>(url: string, timeoutMs: number, signal?: AbortSignal
         /* sem corpo */
       }
       detail = detail.replace(/\s+/g, ' ').trim().slice(0, 90);
-      throw new SearchError(`${res.status}${detail ? ` – ${detail}` : ''}`, 'http');
+      throw new SearchError(`${res.status}${detail ? ` – ${detail}` : ''}`, 'http', res.status);
     }
     try {
       return (await res.json()) as T;
@@ -184,10 +186,12 @@ function dedupe(list: Food[]): Food[] {
 const parseList = (products: OFFProduct[] | undefined) =>
   (products ?? []).map(parseOFFProduct).filter((f): f is Food => f !== null);
 
-type Attempt = { name: string; run: (q: string, signal?: AbortSignal) => Promise<Food[]> };
+type Attempt = { name: string; brazil: boolean; run: (q: string, signal?: AbortSignal) => Promise<Food[]> };
 
 const SAL = 'https://search.openfoodfacts.org/search?';
-const BR = ' countries_tags:"en:brazil"';
+// Campo de país no índice da busca nova (o nome "countries_tags" é recusado com 400).
+const BR = ' countries:"en:brazil"';
+const LEGACY = 'https://world.openfoodfacts.org/cgi/search.pl?';
 
 /** Busca nova (search-a-licious) */
 async function searchALicious(params: string, signal?: AbortSignal): Promise<Food[]> {
@@ -195,65 +199,76 @@ async function searchALicious(params: string, signal?: AbortSignal): Promise<Foo
   return parseList(data.hits ?? data.products);
 }
 
+/** Busca antiga (search.pl); `brazil` filtra produtos vendidos no Brasil */
+async function searchLegacy(q: string, brazil: boolean, signal?: AbortSignal): Promise<Food[]> {
+  const url =
+    LEGACY +
+    `search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=30&lc=pt` +
+    (brazil ? '&tagtype_0=countries&tag_contains_0=contains&tag_0=brazil' : '') +
+    `&fields=${FIELDS.join(',')}`;
+  const data = await fetchJson<{ products?: OFFProduct[] }>(url, 20000, signal);
+  return parseList(data.products);
+}
+
 /**
- * Variações da requisição, da mais completa para a mais simples. A primeira que
- * funcionar passa a ser usada direto nas próximas buscas.
+ * Variações da requisição em ordem de preferência: primeiro as que filtram produtos
+ * vendidos no Brasil, depois as sem filtro (só se as do Brasil falharem ou vierem vazias).
  */
 const ATTEMPTS: Attempt[] = [
   {
-    name: 'nova',
-    run: (q, signal) =>
-      searchALicious(`q=${encodeURIComponent(q + BR)}&langs=pt,en&page_size=40&fields=${FIELDS.join(',')}`, signal),
+    name: 'nova/BR',
+    brazil: true,
+    run: (q, signal) => searchALicious(`q=${encodeURIComponent(q + BR)}&langs=pt,en&page_size=40&fields=${FIELDS.join(',')}`, signal),
   },
-  { name: 'nova (simples)', run: (q, signal) => searchALicious(`q=${encodeURIComponent(q + BR)}&page_size=40`, signal) },
-  { name: 'nova (sem filtro)', run: (q, signal) => searchALicious(`q=${encodeURIComponent(q)}&page_size=40`, signal) },
-  {
-    name: 'antiga',
-    run: async (q, signal) => {
-      const url =
-        'https://world.openfoodfacts.org/cgi/search.pl?' +
-        `search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=30` +
-        `&lc=pt&cc=br&fields=${FIELDS.join(',')}`;
-      const data = await fetchJson<{ products?: OFFProduct[] }>(url, 20000, signal);
-      return parseList(data.products);
-    },
-  },
+  { name: 'nova/BR simples', brazil: true, run: (q, signal) => searchALicious(`q=${encodeURIComponent(q + BR)}&page_size=40`, signal) },
+  { name: 'antiga/BR', brazil: true, run: (q, signal) => searchLegacy(q, true, signal) },
+  { name: 'nova', brazil: false, run: (q, signal) => searchALicious(`q=${encodeURIComponent(q)}&langs=pt,en&page_size=40`, signal) },
+  { name: 'antiga', brazil: false, run: (q, signal) => searchLegacy(q, false, signal) },
 ];
 
-let preferred = 0;
-const cache = new Map<string, Food[]>();
+/** Variações que o servidor recusou (erro 4xx): não adianta repetir nesta sessão do app */
+const rejected = new Set<number>();
+
+export interface SearchResult {
+  foods: Food[];
+  /** true quando os produtos vieram filtrados como vendidos no Brasil */
+  brazil: boolean;
+}
+
+const cache = new Map<string, SearchResult>();
 
 /** Busca produtos por texto, priorizando os vendidos no Brasil. */
-export async function searchFoods(query: string, signal?: AbortSignal): Promise<Food[]> {
+export async function searchFoods(query: string, signal?: AbortSignal): Promise<SearchResult> {
   const key = query.trim().toLowerCase();
-  if (!key) return [];
+  if (!key) return { foods: [], brazil: true };
   const hit = cache.get(key);
   if (hit) return hit;
 
   const errors: string[] = [];
-  let anySuccess = false;
-  // começa pela variação que funcionou por último; se falhar, tenta as demais em ordem
-  const order = [preferred, ...ATTEMPTS.map((_, i) => i).filter((i) => i !== preferred)];
-  for (const i of order) {
+  let emptyOk: SearchResult | null = null;
+  for (let i = 0; i < ATTEMPTS.length; i++) {
+    if (rejected.has(i)) continue;
     if (signal?.aborted) throw new Error('aborted');
     const attempt = ATTEMPTS[i];
     try {
-      const results = dedupe(await attempt.run(key, signal));
-      anySuccess = true;
-      if (results.length) {
-        preferred = i;
-        cache.set(key, results);
-        return results;
+      const foods = dedupe(await attempt.run(key, signal));
+      if (foods.length) {
+        const result = { foods, brazil: attempt.brazil };
+        cache.set(key, result);
+        return result;
       }
+      emptyOk ??= { foods: [], brazil: attempt.brazil };
     } catch (e) {
       if (signal?.aborted) throw e;
+      if (e instanceof SearchError && e.status && e.status >= 400 && e.status < 500 && e.status !== 429) rejected.add(i);
       errors.push(`${attempt.name}: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
-  if (anySuccess) {
-    cache.set(key, []);
-    return [];
+  if (emptyOk) {
+    cache.set(key, emptyOk);
+    return emptyOk;
   }
+  if (rejected.size === ATTEMPTS.length) rejected.clear(); // tudo recusado: tenta de novo na próxima
   throw new SearchError(errors.join(' · '), 'all');
 }
 
