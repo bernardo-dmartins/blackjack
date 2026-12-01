@@ -37,7 +37,7 @@ interface Store {
   updateEntry: (id: string, patch: { grams?: number; meal?: MealType; date?: string }) => void;
   removeEntry: (id: string) => void;
   copyMeal: (fromDate: string, meal: MealType, toDate: string) => number;
-  addWorkout: (w: Omit<Workout, 'id' | 'createdAt'>) => void;
+  addWorkout: (w: Omit<Workout, 'id' | 'createdAt'>) => Workout;
   removeWorkout: (id: string) => void;
   logWeight: (kg: number, date?: string) => void;
   addWater: (date: string, ml: number) => void;
@@ -154,11 +154,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const addWorkout = useCallback<Store['addWorkout']>(
-    (w) =>
-      update((d) => ({
-        ...d,
-        workouts: [...d.workouts, { ...w, id: uid(), createdAt: new Date().toISOString() }],
-      })),
+    (w) => {
+      const workout: Workout = { ...w, id: uid(), createdAt: new Date().toISOString() };
+      update((d) => ({ ...d, workouts: [...d.workouts, workout] }));
+      return workout;
+    },
     [update],
   );
 

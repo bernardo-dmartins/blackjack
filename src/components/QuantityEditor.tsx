@@ -1,5 +1,6 @@
 import React from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { num } from '@/lib/format';
 import { macrosFor, round } from '@/lib/nutrition';
 import type { Food } from '@/lib/types';
 import { colors, font, gradients, radius, space } from '@/theme';
@@ -70,7 +71,7 @@ export function QuantityEditor({
           {food.servingG ? <Chip label="2 porções" selected={Math.abs(g - food.servingG * 2) < 0.05} onPress={() => set(food.servingG! * 2)} /> : null}
         </ScrollView>
         <Text style={[font.tiny, { textAlign: 'center' }]}>
-          Por 100 g: {food.per100g.kcal} kcal · P {food.per100g.protein} · C {food.per100g.carbs} · G {food.per100g.fat}
+          Em 100 g: {num(food.per100g.kcal)} kcal · {num(food.per100g.protein)} g proteína · {num(food.per100g.carbs)} g carbo · {num(food.per100g.fat)} g gordura
         </Text>
       </View>
     </View>
