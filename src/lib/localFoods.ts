@@ -1,3 +1,4 @@
+import tacoData from '@/data/taco.json';
 import type { DietRestriction, Food } from './types';
 
 /**
@@ -135,24 +136,94 @@ export const LOCAL_FOODS: Food[] = ROWS.map(
 export function normalize(s: string): string {
   return s
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
+    .replace(/[,()/]/g, ' ')
+    .replace(/\s+/g, ' ')
     .trim();
 }
 
-export function searchLocalFoods(query: string, extra: Food[] = []): Food[] {
-  const tokens = normalize(query).split(/\s+/).filter(Boolean);
+// ---------------------------------------------------------------------------
+// Tabela TACO completa (NEPA/UNICAMP, 4ª ed.) com medidas caseiras da POF/IBGE.
+// Gerada por scripts/build-taco.mjs.
+// ---------------------------------------------------------------------------
+type TacoRow = [number, string, number, number, number, number, number, number, [string, number][]?];
+const TACO = tacoData as unknown as { categories: string[]; foods: TacoRow[] };
+
+const has = (name: string, re: RegExp) => re.test(normalize(name));
+
+function tacoTags(name: string, category: string): string[] {
+  const t = new Set<string>();
+  const c = normalize(category);
+  if (c.startsWith('carnes')) ['carne', 'proteina'].forEach((x) => t.add(x));
+  if (c.startsWith('pescados')) ['carne', 'peixe', 'proteina'].forEach((x) => t.add(x));
+  if (c.startsWith('leite')) t.add('laticinio');
+  if (c.startsWith('ovos')) ['ovo', 'proteina'].forEach((x) => t.add(x));
+  if (c.startsWith('cereais')) t.add('carbo');
+  if (c.startsWith('frutas')) t.add('fruta');
+  if (c.startsWith('verduras')) t.add('vegetal');
+  if (c.startsWith('leguminosas')) t.add('leguminosa');
+  if (c.startsWith('produtos acucarados')) t.add('doce');
+  if (c.startsWith('bebidas')) t.add('bebida');
+  if (c.startsWith('nozes') || c.startsWith('gorduras')) t.add('gordura');
+  if (c.startsWith('alimentos preparados')) t.add('prato');
+  if (has(name, /trigo|\bpao\b|macarr|biscoito|bolo|torrada|cevada|centeio|aveia|lasanha|pizza|croissant|bolacha|empada|esfiha|pastel|coxinha|quibe|kibe|nhoque|cuscuz paulista|cerveja/)) t.add('gluten');
+  if (has(name, /leite|queijo|requeij|iogurte|manteiga|creme de leite|doce de leite|chocolate|sorvete|nata|coalhada|ricota/) && !has(name, /coco|soja|amendoa/)) t.add('laticinio');
+  if (has(name, /\bovo|omelete|maionese|quindim|pudim/)) t.add('ovo');
+  if (has(name, /\bmel\b/)) t.add('mel');
+  if (has(name, /carne|frango|bovin|suin|porco|peixe|bacalhau|camar|atum|sardinha|salsicha|lingui|presunto|mortadela|bacon|toucinho|feijoada|charque|peru|picadinho|hamburg|kibe|quibe|esfiha|coxinha|empada|pastel|strogonoff|caldo de carne/)) {
+    t.add('carne');
+  }
+  if (has(name, /cerveja|cachaca|vinho|caipirinha|whisky|vodka|licor/)) t.add('alcool');
+  return Array.from(t);
+}
+
+const shortMeasure = (label: string) => label.replace(/\s*\(.*?\)\s*/g, '').trim();
+
+export const TACO_FOODS: Food[] = TACO.foods.map(([id, name, kcal, protein, carbs, fat, fiber, ci, measures]) => {
+  const category = TACO.categories[ci];
+  const ms = (measures ?? [])
+    .filter(([label]) => !/guia alimentar/i.test(label))
+    .map(([label, grams]) => ({ label: `1 ${shortMeasure(label)}`, grams }));
+  return {
+    id: `taco:${id}`,
+    name,
+    source: 'taco',
+    category,
+    per100g: { kcal, protein, carbs, fat, fiber },
+    servingG: ms[0]?.grams,
+    servingLabel: ms[0]?.label,
+    measures: ms.length ? ms : undefined,
+    tags: tacoTags(name, category),
+  } satisfies Food;
+});
+
+/**
+ * Busca na base local (meus alimentos + básicos + TACO), sem acentos e por palavras.
+ * Ranking: nome que começa com a busca > primeira palavra igual > contém tudo.
+ */
+export function searchLocalFoods(query: string, extra: Food[] = [], limit = 40): Food[] {
+  const q = normalize(query);
+  const tokens = q.split(' ').filter(Boolean);
   if (!tokens.length) return [];
-  const pool = [...extra, ...LOCAL_FOODS];
-  return pool
-    .map((f) => {
-      const hay = normalize(`${f.name} ${f.brand ?? ''}`);
-      if (!tokens.every((t) => hay.includes(t))) return null;
-      const score = hay.startsWith(tokens[0]) ? 0 : 1;
-      return { f, score };
-    })
-    .filter((x): x is { f: Food; score: number } => x !== null)
+  const pool = [...extra, ...LOCAL_FOODS, ...TACO_FOODS];
+  const sourceRank: Record<Food['source'], number> = { custom: 0, local: 1, openfoodfacts: 1, taco: 2 };
+  const results: { f: Food; score: number }[] = [];
+  for (const f of pool) {
+    const hay = normalize(`${f.name} ${f.brand ?? ''}`);
+    const words = hay.split(' ');
+    if (!tokens.every((t) => words.some((w) => w.startsWith(t)) || (t.length > 3 && hay.includes(t)))) continue;
+    let score = 3;
+    if (hay.startsWith(q)) score = 0;
+    else if (words[0].startsWith(tokens[0])) score = 1;
+    else if (words.some((w) => w === tokens[0])) score = 2;
+    // preparações prontas para consumo aparecem antes das cruas
+    if (/\bcru\b|\bcrua\b/.test(hay)) score += 0.5;
+    results.push({ f, score: score * 10 + sourceRank[f.source] });
+  }
+  return results
     .sort((a, b) => a.score - b.score || a.f.name.length - b.f.name.length)
+    .slice(0, limit)
     .map((x) => x.f);
 }
 

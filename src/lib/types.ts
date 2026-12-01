@@ -66,12 +66,16 @@ export interface Food {
   id: string;
   name: string;
   brand?: string;
-  source: 'local' | 'openfoodfacts' | 'custom';
+  source: 'local' | 'taco' | 'openfoodfacts' | 'custom';
   per100g: Macros;
   /** Porção padrão em gramas */
   servingG?: number;
   servingLabel?: string;
+  /** Medidas caseiras (ex.: fatia, concha, colher de sopa) */
+  measures?: { label: string; grams: number }[];
   barcode?: string;
+  imageUrl?: string;
+  category?: string;
   tags?: string[];
 }
 

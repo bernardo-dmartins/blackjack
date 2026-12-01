@@ -2,13 +2,14 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
-import { Button, Card, Empty, Field, IconButton, IconName, Row, Screen, SectionTitle, Stat } from '@/components/ui';
+import { CountUp } from '@/components/charts';
+import { Button, Card, Empty, FadeIn, Field, IconButton, IconName, Row, Screen, SectionTitle } from '@/components/ui';
 import { confirmAction, notify } from '@/lib/confirm';
 import { addDays, friendlyDay, startOfWeek, todayKey } from '@/lib/dates';
 import { INTENSITY_LABELS, TRAINING_ICONS, TRAINING_LABELS } from '@/lib/labels';
 import { baseExpenditure, round } from '@/lib/nutrition';
 import { useStore } from '@/store/AppStore';
-import { colors, font, space } from '@/theme';
+import { colors, font, gradients, space } from '@/theme';
 
 export default function WorkoutsScreen() {
   const { data, removeWorkout, logWeight } = useStore();
@@ -44,6 +45,7 @@ export default function WorkoutsScreen() {
 
   const base = profile ? round(baseExpenditure(profile)) : 0;
   const todayBurn = data.workouts.filter((w) => w.date === todayKey()).reduce((a, w) => a + w.kcal, 0);
+  const planned = profile?.trainingDaysPerWeek ?? 0;
 
   return (
     <Screen>
@@ -52,43 +54,38 @@ export default function WorkoutsScreen() {
         <Button small title="Registrar" icon="add" onPress={() => router.push('/add-workout')} />
       </Row>
 
-      <Card>
-        <SectionTitle title="Gasto calórico de hoje" />
-        <Row>
-          <Stat label="Metabolismo + rotina" value={base} unit="kcal" icon="body" />
-          <Stat label="Treinos" value={todayBurn} unit="kcal" icon="flame" color={colors.burn} />
-          <Stat label="Total" value={base + todayBurn} unit="kcal" icon="calculator" color={colors.accent} />
-        </Row>
-      </Card>
-
-      <Card>
-        <SectionTitle
-          title="Esta semana"
-          right={
-            <Text style={font.tiny}>
-              meta: {profile?.trainingDaysPerWeek ?? 0} treinos
+      <FadeIn>
+        <Card gradient={gradients.hero} style={{ gap: space.lg }}>
+          <View>
+            <Text style={[font.small, { color: '#C9C6E8' }]}>Gasto estimado hoje</Text>
+            <Row gap={6} style={{ alignItems: 'baseline' }}>
+              <CountUp value={base + todayBurn} style={[font.display, { color: colors.text }]} />
+              <Text style={[font.h3, { color: '#C9C6E8' }]}>kcal</Text>
+            </Row>
+            <Text style={[font.tiny, { color: '#A9A6C8' }]}>
+              {base.toLocaleString('pt-BR')} metabolismo e rotina · <Text style={{ color: colors.burn, fontWeight: '700' }}>{todayBurn} em treinos</Text>
             </Text>
-          }
-        />
-        <Row>
-          <Stat label="Sessões" value={weekWorkouts.length} icon="barbell" color={colors.burn} />
-          <Stat label="Minutos" value={weekMin} icon="time" />
-          <Stat label="Gasto" value={weekKcal} unit="kcal" icon="flame" color={colors.burn} />
-        </Row>
-        <View style={{ flexDirection: 'row', gap: 6 }}>
-          {Array.from({ length: Math.max(profile?.trainingDaysPerWeek ?? 0, weekWorkouts.length) }).map((_, i) => (
-            <View
-              key={i}
-              style={{
-                flex: 1,
-                height: 8,
-                borderRadius: 4,
-                backgroundColor: i < weekWorkouts.length ? colors.burn : colors.cardAlt,
-              }}
-            />
-          ))}
-        </View>
-      </Card>
+          </View>
+          <View style={{ gap: 8 }}>
+            <Row style={{ justifyContent: 'space-between' }}>
+              <Text style={[font.small, { color: colors.text, fontWeight: '700' }]}>
+                Semana: {weekWorkouts.length} de {planned} treinos
+              </Text>
+              <Text style={[font.tiny, { color: '#A9A6C8' }]}>
+                {weekMin} min · {weekKcal} kcal
+              </Text>
+            </Row>
+            <View style={{ flexDirection: 'row', gap: 6 }}>
+              {Array.from({ length: Math.max(planned, weekWorkouts.length, 1) }).map((_, i) => (
+                <View
+                  key={i}
+                  style={{ flex: 1, height: 10, borderRadius: 5, backgroundColor: i < weekWorkouts.length ? colors.burn : 'rgba(255,255,255,0.1)' }}
+                />
+              ))}
+            </View>
+          </View>
+        </Card>
+      </FadeIn>
 
       <Card>
         <SectionTitle title="Peso corporal" right={profile && <Text style={font.small}>atual: {profile.weightKg} kg</Text>} />

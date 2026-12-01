@@ -1,11 +1,11 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { FoodRow } from '@/components/FoodRow';
-import { Chip, Empty, Row } from '@/components/ui';
+import { Button, Chip, Empty, PressableScale, Segmented } from '@/components/ui';
 import { todayKey } from '@/lib/dates';
-import { cacheFood, searchFoods } from '@/lib/foodApi';
+import { cacheFood, searchFoods, SearchError } from '@/lib/foodApi';
 import { MEAL_LABELS, MEAL_ORDER, mealForNow } from '@/lib/labels';
 import { searchLocalFoods } from '@/lib/localFoods';
 import type { Food, MealType } from '@/lib/types';
@@ -14,7 +14,19 @@ import { colors, font, radius, space } from '@/theme';
 
 type Tab = 'recentes' | 'favoritos' | 'meus';
 
-type ListItem = { type: 'header'; title: string; key: string } | { type: 'food'; food: Food; key: string } | { type: 'status'; key: string; node: React.ReactNode };
+type ListItem =
+  | { type: 'header'; title: string; key: string; right?: string }
+  | { type: 'food'; food: Food; key: string }
+  | { type: 'status'; key: string; node: React.ReactNode };
+
+function errorMessage(e: unknown): string {
+  if (e instanceof SearchError) {
+    if (e.reason === 'timeout') return 'O servidor de produtos demorou para responder.';
+    if (e.reason === 'offline') return 'Sem conexão com o servidor de produtos.';
+    return `Falha na busca de produtos (${e.message}).`;
+  }
+  return 'Não foi possível buscar produtos agora.';
+}
 
 export default function AddFoodScreen() {
   const params = useLocalSearchParams<{ meal?: MealType; date?: string }>();
@@ -26,8 +38,9 @@ export default function AddFoodScreen() {
   const [apiResults, setApiResults] = useState<Food[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
-  const local = useMemo(() => searchLocalFoods(query, data.customFoods).slice(0, 25), [query, data.customFoods]);
+  const local = useMemo(() => searchLocalFoods(query, data.customFoods, 30), [query, data.customFoods]);
 
   const onQueryChange = (v: string) => {
     setQuery(v);
@@ -48,17 +61,23 @@ export default function AddFoodScreen() {
       try {
         const res = await searchFoods(query, controller.signal);
         if (!controller.signal.aborted) setApiResults(res);
-      } catch {
-        if (!controller.signal.aborted) setError('Não foi possível buscar online. Verifique sua conexão.');
+      } catch (e) {
+        if (!controller.signal.aborted) setError(errorMessage(e));
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
-    }, 650);
+    }, 550);
     return () => {
       clearTimeout(t);
       controller.abort();
     };
-  }, [query]);
+  }, [query, attempt]);
+
+  const retry = () => {
+    setError(null);
+    setLoading(true);
+    setAttempt((a) => a + 1);
+  };
 
   const open = (food: Food) => {
     cacheFood(food);
@@ -68,22 +87,51 @@ export default function AddFoodScreen() {
   const items: ListItem[] = useMemo(() => {
     const out: ListItem[] = [];
     if (query.trim()) {
-      if (local.length) {
-        out.push({ type: 'header', title: 'Base local e meus alimentos', key: 'h-local' });
-        local.forEach((f) => out.push({ type: 'food', food: f, key: `l-${f.id}` }));
-      }
-      out.push({ type: 'header', title: 'Open Food Facts (produtos)', key: 'h-api' });
-      if (loading) {
-        out.push({ type: 'status', key: 's-loading', node: <ActivityIndicator color={colors.accent} style={{ padding: 16 }} /> });
-      } else if (error) {
-        out.push({ type: 'status', key: 's-err', node: <Text style={[font.small, { color: colors.warn, padding: 8 }]}>{error}</Text> });
-      } else if (query.trim().length < 3) {
-        out.push({ type: 'status', key: 's-min', node: <Text style={[font.small, { padding: 8 }]}>Digite ao menos 3 letras para buscar online.</Text> });
-      } else if (!apiResults.length) {
-        out.push({ type: 'status', key: 's-none', node: <Text style={[font.small, { padding: 8 }]}>Nenhum produto encontrado online.</Text> });
-      }
+      out.push({ type: 'header', title: 'Alimentos', right: local.length ? `${local.length}` : undefined, key: 'h-local' });
+      if (local.length) local.forEach((f) => out.push({ type: 'food', food: f, key: `l-${f.id}` }));
+      else out.push({ type: 'status', key: 's-local-none', node: <Text style={[font.small, s.status]}>Nada na base de alimentos.</Text> });
+
+      out.push({ type: 'header', title: 'Produtos e marcas', right: apiResults.length ? `${apiResults.length}` : undefined, key: 'h-api' });
       const localIds = new Set(local.map((f) => f.id));
       apiResults.filter((f) => !localIds.has(f.id)).forEach((f) => out.push({ type: 'food', food: f, key: `a-${f.id}` }));
+      if (loading) {
+        out.push({
+          type: 'status',
+          key: 's-loading',
+          node: (
+            <View style={[s.status, { flexDirection: 'row', alignItems: 'center', gap: 10 }]}>
+              <ActivityIndicator color={colors.accent} />
+              <Text style={font.small}>Buscando marcas…</Text>
+            </View>
+          ),
+        });
+      } else if (error) {
+        out.push({
+          type: 'status',
+          key: 's-err',
+          node: (
+            <View style={s.errorBox}>
+              <Ionicons name="cloud-offline-outline" size={20} color={colors.warn} />
+              <Text style={[font.small, { color: colors.text, flex: 1 }]}>{error}</Text>
+              <Button small variant="secondary" title="Tentar de novo" onPress={retry} />
+            </View>
+          ),
+        });
+      } else if (query.trim().length < 3) {
+        out.push({ type: 'status', key: 's-min', node: <Text style={[font.small, s.status]}>Digite ao menos 3 letras para buscar marcas.</Text> });
+      } else if (!apiResults.length) {
+        out.push({ type: 'status', key: 's-none', node: <Text style={[font.small, s.status]}>Nenhum produto encontrado. Tente outro nome ou escaneie o código de barras.</Text> });
+      }
+      out.push({
+        type: 'status',
+        key: 's-create',
+        node: (
+          <PressableScale onPress={() => router.push({ pathname: '/custom-food', params: { meal, date } })} style={s.createRow}>
+            <Ionicons name="add-circle" size={22} color={colors.accent} />
+            <Text style={{ color: colors.text, fontWeight: '700' }}>Não achou? Cadastre &quot;{query.trim()}&quot;</Text>
+          </PressableScale>
+        ),
+      });
       return out;
     }
     const list = tab === 'recentes' ? recentFoods(30) : tab === 'favoritos' ? favoriteFoods() : data.customFoods;
@@ -94,63 +142,97 @@ export default function AddFoodScreen() {
         key: 'empty',
         node: (
           <Empty
-            icon={tab === 'favoritos' ? 'star-outline' : tab === 'meus' ? 'create-outline' : 'time-outline'}
-            title={tab === 'favoritos' ? 'Sem favoritos' : tab === 'meus' ? 'Nenhum alimento criado' : 'Nada recente'}
-            text={tab === 'favoritos' ? 'Toque na estrela ao ver um alimento para favoritar.' : 'Busque um alimento acima, escaneie um código de barras ou crie o seu.'}
+            icon={tab === 'favoritos' ? 'star-outline' : tab === 'meus' ? 'create-outline' : 'search'}
+            title={tab === 'favoritos' ? 'Sem favoritos ainda' : tab === 'meus' ? 'Nenhum alimento criado' : 'O que você comeu?'}
+            text={
+              tab === 'favoritos'
+                ? 'Toque na estrela ao ver um alimento para favoritar.'
+                : tab === 'meus'
+                  ? 'Crie alimentos com a tabela nutricional do rótulo.'
+                  : 'Busque entre ~700 alimentos e milhares de produtos de marcas, ou escaneie o código de barras.'
+            }
           />
         ),
       });
     }
+    if (tab === 'meus') {
+      out.push({
+        type: 'status',
+        key: 'create',
+        node: (
+          <PressableScale onPress={() => router.push({ pathname: '/custom-food', params: { meal, date } })} style={s.createRow}>
+            <Ionicons name="add-circle" size={22} color={colors.accent} />
+            <Text style={{ color: colors.text, fontWeight: '700' }}>Criar alimento</Text>
+          </PressableScale>
+        ),
+      });
+    }
     return out;
-  }, [query, local, loading, error, apiResults, tab, recentFoods, favoriteFoods, data.customFoods]);
+  }, [query, local, loading, error, apiResults, tab, recentFoods, favoriteFoods, data.customFoods, meal, date]);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <View style={{ padding: space.lg, gap: space.md, borderBottomWidth: 1, borderBottomColor: colors.border }}>
-        <Row gap={8} style={{ flexWrap: 'wrap' }}>
-          {MEAL_ORDER.map((m) => (
-            <Chip key={m} label={MEAL_LABELS[m]} selected={m === meal} onPress={() => setMeal(m)} />
-          ))}
-        </Row>
-        <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: colors.card, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12 }}>
-          <Ionicons name="search" size={18} color={colors.muted} />
+      <View style={{ paddingTop: space.md, gap: space.md }}>
+        <View style={[s.searchBar, { marginHorizontal: space.lg }]}>
+          <Ionicons name="search" size={20} color={colors.muted} />
           <TextInput
             autoFocus={Platform.OS !== 'web'}
             value={query}
             onChangeText={onQueryChange}
-            placeholder="Buscar alimento (ex.: frango, whey, iogurte)"
+            placeholder="Buscar alimento ou marca"
             placeholderTextColor={colors.faint}
-            style={{ flex: 1, color: colors.text, fontSize: 16, paddingVertical: 12, paddingHorizontal: 8 }}
+            style={s.searchInput}
             returnKeyType="search"
             autoCorrect={false}
             keyboardAppearance="dark"
           />
           {query ? (
-            <Pressable onPress={() => onQueryChange('')} hitSlop={8}>
-              <Ionicons name="close-circle" size={18} color={colors.muted} />
+            <Pressable onPress={() => onQueryChange('')} hitSlop={8} accessibilityLabel="Limpar busca">
+              <Ionicons name="close-circle" size={20} color={colors.muted} />
             </Pressable>
           ) : null}
+          <PressableScale
+            onPress={() => router.push({ pathname: '/scan', params: { meal, date } })}
+            scaleTo={0.9}
+            accessibilityLabel="Escanear código de barras"
+            style={s.scanBtn}
+          >
+            <Ionicons name="barcode-outline" size={20} color={colors.accentText} />
+          </PressableScale>
         </View>
-        <Row gap={8}>
-          <QuickAction icon="barcode-outline" label="Escanear" onPress={() => router.push({ pathname: '/scan', params: { meal, date } })} />
-          <QuickAction icon="create-outline" label="Criar alimento" onPress={() => router.push({ pathname: '/custom-food', params: { meal, date } })} />
-        </Row>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 8, paddingHorizontal: space.lg }}>
+          {MEAL_ORDER.map((m) => (
+            <Chip key={m} label={MEAL_LABELS[m]} selected={m === meal} onPress={() => setMeal(m)} />
+          ))}
+        </ScrollView>
         {!query && (
-          <Row gap={8}>
-            <Chip label="Recentes" icon="time" selected={tab === 'recentes'} onPress={() => setTab('recentes')} />
-            <Chip label="Favoritos" icon="star" selected={tab === 'favoritos'} onPress={() => setTab('favoritos')} />
-            <Chip label="Meus" icon="person" selected={tab === 'meus'} onPress={() => setTab('meus')} />
-          </Row>
+          <View style={{ paddingHorizontal: space.lg }}>
+            <Segmented<Tab>
+              value={tab}
+              onChange={setTab}
+              options={[
+                { value: 'recentes', label: 'Recentes' },
+                { value: 'favoritos', label: 'Favoritos' },
+                { value: 'meus', label: 'Meus' },
+              ]}
+            />
+          </View>
         )}
       </View>
       <FlatList
         data={items}
         keyExtractor={(i) => i.key}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: 60 }}
+        keyboardDismissMode="on-drag"
+        contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: 60, paddingTop: space.sm }}
         renderItem={({ item }) => {
           if (item.type === 'header') {
-            return <Text style={[font.tiny, { marginTop: space.lg, textTransform: 'uppercase', letterSpacing: 1 }]}>{item.title}</Text>;
+            return (
+              <View style={s.header}>
+                <Text style={font.label}>{item.title}</Text>
+                {item.right && <Text style={font.tiny}>{item.right}</Text>}
+              </View>
+            );
           }
           if (item.type === 'status') return <>{item.node}</>;
           return <FoodRow food={item.food} onPress={() => open(item.food)} />;
@@ -160,26 +242,39 @@ export default function AddFoodScreen() {
   );
 }
 
-function QuickAction({ icon, label, onPress }: { icon: React.ComponentProps<typeof Ionicons>['name']; label: string; onPress: () => void }) {
-  return (
-    <Pressable
-      onPress={onPress}
-      style={({ pressed }) => ({
-        flex: 1,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 8,
-        paddingVertical: 10,
-        borderRadius: radius.md,
-        backgroundColor: colors.cardAlt,
-        borderWidth: 1,
-        borderColor: colors.border,
-        opacity: pressed ? 0.7 : 1,
-      })}
-    >
-      <Ionicons name={icon} size={18} color={colors.accent} />
-      <Text style={{ color: colors.text, fontWeight: '600' }}>{label}</Text>
-    </Pressable>
-  );
-}
+const s = StyleSheet.create({
+  searchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: colors.card,
+    borderRadius: radius.lg,
+    paddingLeft: 14,
+    paddingRight: 6,
+    height: 54,
+  },
+  searchInput: { flex: 1, color: colors.text, fontSize: 17, paddingVertical: 12, minWidth: 0 },
+  scanBtn: { width: 42, height: 42, borderRadius: 14, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
+  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: space.lg, marginBottom: 2 },
+  status: { paddingVertical: 12 },
+  errorBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 12,
+    marginVertical: 6,
+    borderRadius: radius.md,
+    backgroundColor: colors.warn + '14',
+  },
+  createRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 14,
+    marginTop: space.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: colors.border,
+  },
+});

@@ -2,8 +2,13 @@ import { Platform } from 'react-native';
 import type { Food } from './types';
 
 /**
- * Integração com a API pública do Open Food Facts (https://openfoodfacts.org).
- * Gratuita, sem chave, com muitos produtos industrializados brasileiros.
+ * Integração com o Open Food Facts (https://openfoodfacts.org): base colaborativa,
+ * gratuita e sem chave, com dezenas de milhares de produtos vendidos no Brasil.
+ *
+ * Busca por texto:
+ *   1. search-a-licious (search.openfoodfacts.org) — busca nova, rápida e ordenada
+ *      por relevância, filtrando produtos do Brasil;
+ *   2. search.pl (legado) — usado só como reserva, pois é lento e tem limite de uso.
  */
 
 const FIELDS = [
@@ -17,26 +22,40 @@ const FIELDS = [
   'serving_quantity',
   'allergens_tags',
   'labels_tags',
-].join(',');
+  'image_front_small_url',
+  'image_small_url',
+];
 
 // No navegador o User-Agent não pode ser alterado e um cabeçalho extra dispararia
-// uma requisição de pré-verificação CORS, então ele só é enviado no app nativo.
+// uma pré-verificação CORS, então ele só é enviado no app nativo.
 const HEADERS: Record<string, string> =
   Platform.OS === 'web'
     ? { Accept: 'application/json' }
     : { Accept: 'application/json', 'User-Agent': 'MacrosTrackerApp/1.0 (app pessoal)' };
 
+type Text = string | string[] | Record<string, string> | undefined;
+
 interface OFFProduct {
   code?: string;
-  product_name?: string;
-  product_name_pt?: string;
-  generic_name_pt?: string;
-  brands?: string;
+  product_name?: Text;
+  product_name_pt?: Text;
+  generic_name_pt?: Text;
+  brands?: Text;
   nutriments?: Record<string, number | string | undefined>;
   serving_size?: string;
   serving_quantity?: number | string;
   allergens_tags?: string[];
   labels_tags?: string[];
+  image_front_small_url?: string;
+  image_small_url?: string;
+}
+
+/** Campos de texto podem vir como string, lista ou objeto por idioma */
+function text(v: Text): string {
+  if (!v) return '';
+  if (typeof v === 'string') return v;
+  if (Array.isArray(v)) return v.filter(Boolean).join(', ');
+  return v.pt || v.main || v.en || Object.values(v).find(Boolean) || '';
 }
 
 const num = (v: unknown): number => {
@@ -46,12 +65,14 @@ const num = (v: unknown): number => {
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
+const cleanName = (s: string) => s.replace(/\s+/g, ' ').trim();
+
 export function parseOFFProduct(p: OFFProduct): Food | null {
-  const name = (p.product_name_pt || p.product_name || p.generic_name_pt || '').trim();
+  const name = cleanName(text(p.product_name_pt) || text(p.product_name) || text(p.generic_name_pt));
   const n = p.nutriments ?? {};
   let kcal = num(n['energy-kcal_100g']);
   if (!Number.isFinite(kcal)) {
-    const kj = num(n['energy_100g']);
+    const kj = num(n['energy_100g']) || num(n['energy-kj_100g']);
     kcal = Number.isFinite(kj) ? kj / 4.184 : NaN;
   }
   const protein = num(n['proteins_100g']);
@@ -71,35 +92,63 @@ export function parseOFFProduct(p: OFFProduct): Food | null {
     const i = tags.indexOf('laticinio');
     if (i >= 0) tags.splice(i, 1);
   }
+  const fiber = num(n['fiber_100g']);
+  const brand = text(p.brands).split(',')[0]?.trim();
+  const hasServing = Number.isFinite(servingG) && servingG > 0 && servingG < 2000;
 
   return {
     id: `off:${p.code ?? name}`,
     name,
-    brand: p.brands?.split(',')[0]?.trim() || undefined,
+    brand: brand || undefined,
     source: 'openfoodfacts',
     barcode: p.code,
+    imageUrl: p.image_front_small_url || p.image_small_url || undefined,
     per100g: {
       kcal: Math.round(kcal),
       protein: r1(Number.isFinite(protein) ? protein : 0),
       carbs: r1(Number.isFinite(carbs) ? carbs : 0),
       fat: r1(Number.isFinite(fat) ? fat : 0),
-      fiber: r1(Number.isFinite(num(n['fiber_100g'])) ? num(n['fiber_100g']) : 0),
+      fiber: r1(Number.isFinite(fiber) ? fiber : 0),
     },
-    servingG: Number.isFinite(servingG) && servingG > 0 ? servingG : undefined,
-    servingLabel: p.serving_size || undefined,
+    servingG: hasServing ? servingG : undefined,
+    servingLabel: hasServing ? `1 porção (${p.serving_size || `${servingG} g`})` : undefined,
     tags,
   };
 }
 
-async function fetchJson<T>(url: string, timeoutMs = 12000, signal?: AbortSignal): Promise<T> {
+export class SearchError extends Error {
+  constructor(
+    message: string,
+    public reason: 'timeout' | 'offline' | 'http' | 'parse',
+  ) {
+    super(message);
+  }
+}
+
+async function fetchJson<T>(url: string, timeoutMs: number, signal?: AbortSignal): Promise<T> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
   const onAbort = () => controller.abort();
   signal?.addEventListener('abort', onAbort);
   try {
-    const res = await fetch(url, { headers: HEADERS, signal: controller.signal });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return (await res.json()) as T;
+    let res: Response;
+    try {
+      res = await fetch(url, { headers: HEADERS, signal: controller.signal });
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      if (timedOut) throw new SearchError('A busca demorou demais', 'timeout');
+      throw new SearchError('Sem conexão com o servidor', 'offline');
+    }
+    if (!res.ok) throw new SearchError(`Servidor respondeu ${res.status}`, 'http');
+    try {
+      return (await res.json()) as T;
+    } catch {
+      throw new SearchError('Resposta inválida do servidor', 'parse');
+    }
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', onAbort);
@@ -116,38 +165,66 @@ function dedupe(list: Food[]): Food[] {
   });
 }
 
-/** Busca produtos por texto. Prioriza produtos vendidos no Brasil. */
-export async function searchFoods(query: string, signal?: AbortSignal): Promise<Food[]> {
-  const q = encodeURIComponent(query.trim());
-  if (!q) return [];
-  const build = (host: string) =>
-    `https://${host}.openfoodfacts.org/cgi/search.pl?search_terms=${q}&search_simple=1&action=process&json=1&page_size=30&sort_by=unique_scans_n&fields=${FIELDS}`;
+const parseList = (products: OFFProduct[] | undefined) =>
+  (products ?? []).map(parseOFFProduct).filter((f): f is Food => f !== null);
 
-  const parse = (data: { products?: OFFProduct[] }) =>
-    (data.products ?? []).map(parseOFFProduct).filter((f): f is Food => f !== null);
+/** Busca nova (search-a-licious) */
+async function searchALicious(query: string, brazilOnly: boolean, signal?: AbortSignal): Promise<Food[]> {
+  const q = brazilOnly ? `${query} countries_tags:"en:brazil"` : query;
+  const url =
+    'https://search.openfoodfacts.org/search?' +
+    `q=${encodeURIComponent(q)}&langs=pt,en&page_size=40&fields=${FIELDS.join(',')}`;
+  const data = await fetchJson<{ hits?: OFFProduct[]; products?: OFFProduct[] }>(url, 9000, signal);
+  return parseList(data.hits ?? data.products);
+}
+
+/** Busca legada (search.pl) */
+async function searchLegacy(query: string, signal?: AbortSignal): Promise<Food[]> {
+  const url =
+    'https://world.openfoodfacts.org/cgi/search.pl?' +
+    `search_terms=${encodeURIComponent(query)}&search_simple=1&action=process&json=1&page_size=30` +
+    `&lc=pt&cc=br&sort_by=unique_scans_n&fields=${FIELDS.join(',')}`;
+  const data = await fetchJson<{ products?: OFFProduct[] }>(url, 15000, signal);
+  return parseList(data.products);
+}
+
+const cache = new Map<string, Food[]>();
+
+/** Busca produtos por texto, priorizando os vendidos no Brasil. */
+export async function searchFoods(query: string, signal?: AbortSignal): Promise<Food[]> {
+  const key = query.trim().toLowerCase();
+  if (!key) return [];
+  const hit = cache.get(key);
+  if (hit) return hit;
 
   let results: Food[] = [];
+  let firstError: unknown;
   try {
-    results = parse(await fetchJson<{ products?: OFFProduct[] }>(build('br'), 12000, signal));
+    results = await searchALicious(key, true, signal);
+    if (results.length < 10 && !signal?.aborted) {
+      results = results.concat(await searchALicious(key, false, signal));
+    }
   } catch (e) {
     if (signal?.aborted) throw e;
+    firstError = e;
   }
-  if (results.length < 8 && !signal?.aborted) {
+  if (!results.length && !signal?.aborted) {
     try {
-      results = results.concat(
-        parse(await fetchJson<{ products?: OFFProduct[] }>(build('world'), 12000, signal)),
-      );
+      results = await searchLegacy(key, signal);
     } catch (e) {
-      if (!results.length) throw e;
+      if (signal?.aborted) throw e;
+      throw firstError ?? e;
     }
   }
-  return dedupe(results);
+  results = dedupe(results);
+  cache.set(key, results);
+  return results;
 }
 
 /** Busca um produto pelo código de barras (EAN/UPC). */
 export async function getFoodByBarcode(barcode: string): Promise<Food | null> {
-  const url = `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(barcode)}.json?fields=${FIELDS}`;
-  const data = await fetchJson<{ status?: number; product?: OFFProduct }>(url);
+  const url = `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(barcode)}.json?fields=${FIELDS.join(',')}`;
+  const data = await fetchJson<{ status?: number; product?: OFFProduct }>(url, 12000);
   if (data.status !== 1 || !data.product) return null;
   return parseOFFProduct({ ...data.product, code: data.product.code ?? barcode });
 }

@@ -1,20 +1,34 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Text, View } from 'react-native';
-import { QuantityEditor } from '@/components/QuantityEditor';
-import { Button, ChipGroup, Empty, IconButton, Label, Screen } from '@/components/ui';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { FoodAvatar } from '@/components/FoodRow';
+import { foodMeasures, QuantityEditor } from '@/components/QuantityEditor';
+import { Button, Chip, Empty, IconButton, Label, Row, Screen } from '@/components/ui';
 import { todayKey } from '@/lib/dates';
 import { findFood } from '@/lib/findFood';
 import { MEAL_LABELS, MEAL_ORDER, mealForNow } from '@/lib/labels';
+import { macrosFor } from '@/lib/nutrition';
 import type { MealType } from '@/lib/types';
 import { useStore } from '@/store/AppStore';
 import { colors, font, space } from '@/theme';
+
+const SOURCE_TEXT = {
+  local: 'Base do app (valores da TACO)',
+  taco: 'Tabela TACO · NEPA/UNICAMP',
+  openfoodfacts: 'Open Food Facts · confira com o rótulo',
+  custom: 'Criado por você',
+} as const;
 
 export default function FoodDetail() {
   const params = useLocalSearchParams<{ id: string; meal?: MealType; date?: string; grams?: string }>();
   const { data, addEntry, toggleFavorite } = useStore();
   const food = findFood(params.id, data);
-  const [grams, setGrams] = useState(params.grams ?? String(food?.servingG ? Math.round(food.servingG) : 100));
+  const [grams, setGrams] = useState(() => {
+    if (params.grams) return params.grams;
+    const first = food ? foodMeasures(food)[0] : undefined;
+    return String(first ? Math.round(first.grams * 10) / 10 : 100);
+  });
   const [meal, setMeal] = useState<MealType>(params.meal ?? mealForNow());
   const date = params.date ?? todayKey();
 
@@ -28,19 +42,19 @@ export default function FoodDetail() {
 
   const isFav = data.favorites.includes(food.id);
   const g = parseFloat(grams.replace(',', '.')) || 0;
+  const kcal = macrosFor(food, g).kcal;
 
   const add = () => {
     addEntry({ date, meal, food, grams: Math.round(g * 10) / 10 });
-    // volta para a tela inicial fechando a busca
     if (router.canDismiss()) router.dismissAll();
     else router.replace('/');
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Stack.Screen
         options={{
-          title: food.source === 'openfoodfacts' ? 'Produto' : 'Alimento',
+          title: '',
           headerRight: () => (
             <IconButton
               icon={isFav ? 'star' : 'star-outline'}
@@ -51,29 +65,38 @@ export default function FoodDetail() {
           ),
         }}
       />
-      <Screen edges={[]}>
-        <View style={{ gap: 4 }}>
-          <Text style={font.h2}>{food.name}</Text>
-          {(food.brand || food.barcode) && (
-            <Text style={font.small}>{[food.brand, food.barcode && `EAN ${food.barcode}`].filter(Boolean).join(' · ')}</Text>
-          )}
-        </View>
+      <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
+        <Row style={{ alignItems: 'flex-start' }}>
+          <FoodAvatar food={food} size={56} />
+          <View style={{ flex: 1, gap: 4 }}>
+            <Text style={font.h2}>{food.name}</Text>
+            <Text style={font.small}>{[food.brand, SOURCE_TEXT[food.source]].filter(Boolean).join(' · ')}</Text>
+          </View>
+        </Row>
         <QuantityEditor food={food} grams={grams} onChange={setGrams} />
         <View style={{ gap: space.sm }}>
           <Label>Refeição</Label>
-          <ChipGroup<MealType>
-            options={MEAL_ORDER.map((m) => ({ value: m, label: MEAL_LABELS[m] }))}
-            value={meal}
-            onChange={setMeal}
-          />
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 8 }}>
+            {MEAL_ORDER.map((m) => (
+              <Chip key={m} label={MEAL_LABELS[m]} selected={meal === m} onPress={() => setMeal(m)} />
+            ))}
+          </ScrollView>
         </View>
-        <Button title="Adicionar ao diário" icon="add" onPress={add} disabled={g <= 0} />
-        {food.source === 'openfoodfacts' && (
-          <Text style={[font.tiny, { textAlign: 'center' }]}>
-            Dados colaborativos do Open Food Facts — confira com o rótulo da embalagem.
-          </Text>
-        )}
-      </Screen>
+      </ScrollView>
+      <SafeAreaView edges={['bottom']} style={s.footer}>
+        <Button title={`Adicionar ao diário · ${kcal} kcal`} icon="add" onPress={add} disabled={g <= 0} />
+      </SafeAreaView>
     </KeyboardAvoidingView>
   );
 }
+
+const s = StyleSheet.create({
+  footer: {
+    paddingHorizontal: space.lg,
+    paddingTop: space.md,
+    paddingBottom: space.md,
+    backgroundColor: colors.bg,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+  },
+});

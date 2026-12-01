@@ -2,19 +2,12 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import React from 'react';
 import { Platform, Text, View } from 'react-native';
-import { Card, Divider, IconName, Row, Screen, SectionTitle, Stat } from '@/components/ui';
+import { Card, FadeIn, IconBadge, IconName, Row, Screen } from '@/components/ui';
 import { confirmAction } from '@/lib/confirm';
-import {
-  ACTIVITY_LABELS,
-  GOAL_LABELS,
-  INTENSITY_LABELS,
-  RESTRICTION_LABELS,
-  SEX_LABELS,
-  TRAINING_LABELS,
-} from '@/lib/labels';
-import { bmi, bmiLabel, round, tdee } from '@/lib/nutrition';
+import { ACTIVITY_LABELS, GOAL_LABELS, RESTRICTION_LABELS, SEX_LABELS, TRAINING_LABELS } from '@/lib/labels';
+import { bmi, bmiLabel } from '@/lib/nutrition';
 import { useStore } from '@/store/AppStore';
-import { colors, font, space } from '@/theme';
+import { colors, font, gradients, space } from '@/theme';
 
 export default function ProfileScreen() {
   const { data, targets, resetAll } = useStore();
@@ -25,59 +18,47 @@ export default function ProfileScreen() {
 
   return (
     <Screen>
-      <Row style={{ justifyContent: 'space-between' }}>
-        <View>
-          <Text style={font.small}>Perfil</Text>
-          <Text style={font.h1}>{p.name || 'Você'}</Text>
-        </View>
-        <View style={{ width: 52, height: 52, borderRadius: 26, backgroundColor: colors.accentDim, alignItems: 'center', justifyContent: 'center' }}>
-          <Text style={[font.h2, { color: colors.accent }]}>{(p.name || 'V').charAt(0).toUpperCase()}</Text>
-        </View>
-      </Row>
+      <FadeIn>
+        <Card gradient={gradients.hero} style={{ gap: space.lg }}>
+          <Row>
+            <View style={{ width: 58, height: 58, borderRadius: 20, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={{ fontSize: 26, fontWeight: '800', color: colors.accentText }}>{(p.name || 'V').charAt(0).toUpperCase()}</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={font.h1} numberOfLines={1}>
+                {p.name || 'Você'}
+              </Text>
+              <Text style={[font.small, { color: '#C9C6E8' }]}>
+                {GOAL_LABELS[p.goal].label} · {p.weightKg} kg{p.targetWeightKg ? ` → ${p.targetWeightKg} kg` : ''}
+              </Text>
+            </View>
+          </Row>
+          <View style={{ gap: 8 }}>
+            <Text style={[font.label, { color: '#A9A6C8' }]}>Metas diárias</Text>
+            <Row gap={8}>
+              <GoalPill value={targets.kcal} unit="kcal" color={colors.kcal} />
+              <GoalPill value={targets.protein} unit="g prot" color={colors.protein} />
+              <GoalPill value={targets.carbs} unit="g carbo" color={colors.carbs} />
+              <GoalPill value={targets.fat} unit="g gord" color={colors.fat} />
+            </Row>
+          </View>
+        </Card>
+      </FadeIn>
 
-      <Card>
-        <SectionTitle title="Ficha técnica" right={<Text style={{ color: colors.accent, fontWeight: '700' }} onPress={() => router.push('/profile-form')}>Editar</Text>} />
+      <Card onPress={() => router.push('/profile-form')}>
         <Row>
-          <Stat label="Idade" value={p.age} unit="anos" />
-          <Stat label="Altura" value={p.heightCm} unit="cm" />
-          <Stat label="Peso" value={p.weightKg} unit="kg" />
+          <IconBadge icon="document-text" color={colors.violet} />
+          <View style={{ flex: 1 }}>
+            <Text style={font.h3}>Ficha técnica</Text>
+            <Text style={font.tiny} numberOfLines={2}>
+              {SEX_LABELS[p.sex]} · {p.age} anos · {p.heightCm} cm · IMC {imc.toFixed(1).replace('.', ',')} ({bmiLabel(imc).toLowerCase()}) ·{' '}
+              {ACTIVITY_LABELS[p.activityLevel].label.toLowerCase()} · {p.trainingTypes.map((t) => TRAINING_LABELS[t]).join(', ') || 'sem treino'}{' '}
+              {p.trainingDaysPerWeek}x/sem
+              {p.restrictions.length ? ` · ${p.restrictions.map((r) => RESTRICTION_LABELS[r]).join(', ')}` : ''}
+            </Text>
+          </View>
+          <Text style={{ color: colors.accent, fontWeight: '700' }}>Editar</Text>
         </Row>
-        <Row>
-          <Stat label="IMC" value={imc.toFixed(1)} unit={bmiLabel(imc)} />
-          <Stat label="Meta de peso" value={p.targetWeightKg ?? '—'} unit={p.targetWeightKg ? 'kg' : ''} />
-        </Row>
-        <Divider />
-        <Info icon="person" label="Sexo" value={SEX_LABELS[p.sex]} />
-        <Info icon="flag" label="Objetivo" value={GOAL_LABELS[p.goal].label} />
-        <Info icon="walk" label="Rotina" value={ACTIVITY_LABELS[p.activityLevel].label} />
-        <Info
-          icon="barbell"
-          label="Treino"
-          value={`${p.trainingTypes.map((t) => TRAINING_LABELS[t]).join(', ') || '—'} · ${p.trainingDaysPerWeek}x/sem · ${p.trainingMinutes} min · ${INTENSITY_LABELS[p.trainingIntensity]}`}
-        />
-        <Info icon="restaurant" label="Refeições" value={`${p.mealsPerDay} por dia`} />
-        {p.restrictions.length > 0 && (
-          <Info icon="shield-checkmark" label="Restrições" value={p.restrictions.map((r) => RESTRICTION_LABELS[r]).join(', ')} />
-        )}
-      </Card>
-
-      <Card>
-        <SectionTitle title="Metas diárias" right={<Text style={font.tiny}>gasto ≈ {round(tdee(p))} kcal</Text>} />
-        <Row>
-          <Stat label="Calorias" value={targets.kcal} unit="kcal" color={colors.kcal} />
-          <Stat label="Proteína" value={targets.protein} unit="g" color={colors.protein} />
-        </Row>
-        <Row>
-          <Stat label="Carboidratos" value={targets.carbs} unit="g" color={colors.carbs} />
-          <Stat label="Gorduras" value={targets.fat} unit="g" color={colors.fat} />
-        </Row>
-        <Row>
-          <Stat label="Fibras" value={targets.fiber} unit="g" color={colors.fiber} />
-          <Stat label="Água" value={(targets.waterMl / 1000).toFixed(1)} unit="L" color={colors.water} />
-        </Row>
-        {p.customTargets && Object.values(p.customTargets).some(Boolean) && (
-          <Text style={font.tiny}>Algumas metas foram definidas manualmente.</Text>
-        )}
       </Card>
 
       <View style={{ gap: space.sm }}>
@@ -105,13 +86,12 @@ export default function ProfileScreen() {
   );
 }
 
-function Info({ icon, label, value }: { icon: IconName; label: string; value: string }) {
+function GoalPill({ value, unit, color }: { value: number; unit: string; color: string }) {
   return (
-    <Row gap={10} style={{ alignItems: 'flex-start' }}>
-      <Ionicons name={icon} size={16} color={colors.muted} style={{ marginTop: 2 }} />
-      <Text style={[font.small, { width: 80 }]}>{label}</Text>
-      <Text style={[font.small, { color: colors.text, flex: 1 }]}>{value}</Text>
-    </Row>
+    <View style={{ flex: 1, alignItems: 'center', paddingVertical: 10, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.06)' }}>
+      <Text style={{ color, fontWeight: '800', fontSize: 17 }}>{value.toLocaleString('pt-BR')}</Text>
+      <Text style={{ color: '#A9A6C8', fontSize: 10 }}>{unit}</Text>
+    </View>
   );
 }
 

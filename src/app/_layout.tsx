@@ -44,7 +44,8 @@ function RootNavigator() {
   const modal = {
     presentation: 'modal' as const,
     headerShown: true,
-    headerStyle: { backgroundColor: colors.card },
+    headerStyle: { backgroundColor: colors.bg },
+    headerShadowVisible: false,
     headerTintColor: colors.text,
     headerTitleStyle: { fontWeight: '700' as const },
     contentStyle: { backgroundColor: colors.bg },
