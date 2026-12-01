@@ -98,8 +98,10 @@ self.addEventListener('fetch', (event) => {
           if (res.ok) {
             const copy = res.clone();
             caches.open(CACHE).then((c) => c.put(BASE + '/', copy));
+            return res;
           }
-          return res;
+          // servidor sem a página (ex.: endereço mudou): abre o app guardado, se houver
+          return caches.match(BASE + '/').then((hit) => hit || res);
         })
         .catch(() => caches.match(BASE + '/')),
     );
