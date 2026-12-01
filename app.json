@@ -1,0 +1,49 @@
+{
+  "expo": {
+    "name": "Macros",
+    "slug": "macros-tracker",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "scheme": "macros",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0E1116",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.macros.tracker",
+      "infoPlist": {
+        "NSCameraUsageDescription": "A câmera é usada para ler o código de barras dos alimentos."
+      }
+    },
+    "android": {
+      "package": "com.macros.tracker",
+      "adaptiveIcon": {
+        "backgroundColor": "#0E1116",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "name": "Macros",
+      "shortName": "Macros",
+      "lang": "pt-BR",
+      "themeColor": "#0E1116",
+      "backgroundColor": "#0E1116",
+      "description": "Acompanhe macros, refeições, treinos e gasto calórico."
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "A câmera é usada para ler o código de barras dos alimentos.",
+          "recordAudioAndroid": false
+        }
+      ],
+      "expo-notifications"
+    ]
+  }
+}
