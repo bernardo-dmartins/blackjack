@@ -119,7 +119,7 @@ export function parseOFFProduct(p: OFFProduct): Food | null {
 export class SearchError extends Error {
   constructor(
     message: string,
-    public reason: 'timeout' | 'offline' | 'http' | 'parse',
+    public reason: 'timeout' | 'offline' | 'http' | 'parse' | 'all',
   ) {
     super(message);
   }
@@ -140,14 +140,30 @@ async function fetchJson<T>(url: string, timeoutMs: number, signal?: AbortSignal
       res = await fetch(url, { headers: HEADERS, signal: controller.signal });
     } catch (e) {
       if (signal?.aborted) throw e;
-      if (timedOut) throw new SearchError('A busca demorou demais', 'timeout');
-      throw new SearchError('Sem conexão com o servidor', 'offline');
+      if (timedOut) throw new SearchError('tempo esgotado', 'timeout');
+      throw new SearchError('sem conexão', 'offline');
     }
-    if (!res.ok) throw new SearchError(`Servidor respondeu ${res.status}`, 'http');
+    if (!res.ok) {
+      let detail = '';
+      try {
+        const body = await res.text();
+        try {
+          const j = JSON.parse(body) as { detail?: unknown; message?: unknown; error?: unknown };
+          const d = j.detail ?? j.message ?? j.error;
+          detail = typeof d === 'string' ? d : JSON.stringify(d ?? j);
+        } catch {
+          detail = body.replace(/<[^>]+>/g, ' ');
+        }
+      } catch {
+        /* sem corpo */
+      }
+      detail = detail.replace(/\s+/g, ' ').trim().slice(0, 90);
+      throw new SearchError(`${res.status}${detail ? ` – ${detail}` : ''}`, 'http');
+    }
     try {
       return (await res.json()) as T;
     } catch {
-      throw new SearchError('Resposta inválida do servidor', 'parse');
+      throw new SearchError('resposta inválida', 'parse');
     }
   } finally {
     clearTimeout(timer);
@@ -168,26 +184,43 @@ function dedupe(list: Food[]): Food[] {
 const parseList = (products: OFFProduct[] | undefined) =>
   (products ?? []).map(parseOFFProduct).filter((f): f is Food => f !== null);
 
+type Attempt = { name: string; run: (q: string, signal?: AbortSignal) => Promise<Food[]> };
+
+const SAL = 'https://search.openfoodfacts.org/search?';
+const BR = ' countries_tags:"en:brazil"';
+
 /** Busca nova (search-a-licious) */
-async function searchALicious(query: string, brazilOnly: boolean, signal?: AbortSignal): Promise<Food[]> {
-  const q = brazilOnly ? `${query} countries_tags:"en:brazil"` : query;
-  const url =
-    'https://search.openfoodfacts.org/search?' +
-    `q=${encodeURIComponent(q)}&langs=pt,en&page_size=40&fields=${FIELDS.join(',')}`;
-  const data = await fetchJson<{ hits?: OFFProduct[]; products?: OFFProduct[] }>(url, 9000, signal);
+async function searchALicious(params: string, signal?: AbortSignal): Promise<Food[]> {
+  const data = await fetchJson<{ hits?: OFFProduct[]; products?: OFFProduct[] }>(SAL + params, 9000, signal);
   return parseList(data.hits ?? data.products);
 }
 
-/** Busca legada (search.pl) */
-async function searchLegacy(query: string, signal?: AbortSignal): Promise<Food[]> {
-  const url =
-    'https://world.openfoodfacts.org/cgi/search.pl?' +
-    `search_terms=${encodeURIComponent(query)}&search_simple=1&action=process&json=1&page_size=30` +
-    `&lc=pt&cc=br&sort_by=unique_scans_n&fields=${FIELDS.join(',')}`;
-  const data = await fetchJson<{ products?: OFFProduct[] }>(url, 15000, signal);
-  return parseList(data.products);
-}
+/**
+ * Variações da requisição, da mais completa para a mais simples. A primeira que
+ * funcionar passa a ser usada direto nas próximas buscas.
+ */
+const ATTEMPTS: Attempt[] = [
+  {
+    name: 'nova',
+    run: (q, signal) =>
+      searchALicious(`q=${encodeURIComponent(q + BR)}&langs=pt,en&page_size=40&fields=${FIELDS.join(',')}`, signal),
+  },
+  { name: 'nova (simples)', run: (q, signal) => searchALicious(`q=${encodeURIComponent(q + BR)}&page_size=40`, signal) },
+  { name: 'nova (sem filtro)', run: (q, signal) => searchALicious(`q=${encodeURIComponent(q)}&page_size=40`, signal) },
+  {
+    name: 'antiga',
+    run: async (q, signal) => {
+      const url =
+        'https://world.openfoodfacts.org/cgi/search.pl?' +
+        `search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=30` +
+        `&lc=pt&cc=br&fields=${FIELDS.join(',')}`;
+      const data = await fetchJson<{ products?: OFFProduct[] }>(url, 20000, signal);
+      return parseList(data.products);
+    },
+  },
+];
 
+let preferred = 0;
 const cache = new Map<string, Food[]>();
 
 /** Busca produtos por texto, priorizando os vendidos no Brasil. */
@@ -197,28 +230,31 @@ export async function searchFoods(query: string, signal?: AbortSignal): Promise<
   const hit = cache.get(key);
   if (hit) return hit;
 
-  let results: Food[] = [];
-  let firstError: unknown;
-  try {
-    results = await searchALicious(key, true, signal);
-    if (results.length < 10 && !signal?.aborted) {
-      results = results.concat(await searchALicious(key, false, signal));
-    }
-  } catch (e) {
-    if (signal?.aborted) throw e;
-    firstError = e;
-  }
-  if (!results.length && !signal?.aborted) {
+  const errors: string[] = [];
+  let anySuccess = false;
+  // começa pela variação que funcionou por último; se falhar, tenta as demais em ordem
+  const order = [preferred, ...ATTEMPTS.map((_, i) => i).filter((i) => i !== preferred)];
+  for (const i of order) {
+    if (signal?.aborted) throw new Error('aborted');
+    const attempt = ATTEMPTS[i];
     try {
-      results = await searchLegacy(key, signal);
+      const results = dedupe(await attempt.run(key, signal));
+      anySuccess = true;
+      if (results.length) {
+        preferred = i;
+        cache.set(key, results);
+        return results;
+      }
     } catch (e) {
       if (signal?.aborted) throw e;
-      throw firstError ?? e;
+      errors.push(`${attempt.name}: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
-  results = dedupe(results);
-  cache.set(key, results);
-  return results;
+  if (anySuccess) {
+    cache.set(key, []);
+    return [];
+  }
+  throw new SearchError(errors.join(' · '), 'all');
 }
 
 /** Busca um produto pelo código de barras (EAN/UPC). */
